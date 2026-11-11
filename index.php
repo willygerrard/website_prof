@@ -213,7 +213,7 @@ include __DIR__ . '/includes/head.php';
         <!-- Area Pencarian & Filter -->
         <div class="container-fluid px-4 mb-4">
             <div class="row g-2 align-items-center mb-3">
-                <div class="col-12 col-md-6 col-lg-4">
+                <div class="col-12 col-md-6 col-lg-3">
                     <form method="GET" action="index.php">
                         <div class="input-group">
                             <input type="text" name="keyword" class="form-control" placeholder="Cari modul..." value="<?= htmlspecialchars($search) ?>">
@@ -221,7 +221,20 @@ include __DIR__ . '/includes/head.php';
                         </div>
                     </form>
                 </div>
-                <div class="col-12 col-md-6 col-lg-8">
+                <div class="col-12 col-md-6 col-lg-3">
+                    <form method="GET" action="index.php">
+                        <input type="hidden" name="keyword" value="<?= htmlspecialchars($search) ?>">
+                        <input type="hidden" name="jenis" value="<?= htmlspecialchars($filter_jenis) ?>">
+                        <select name="kategori" class="form-select" onchange="this.form.submit()">
+                            <option value="Semua Materi" <?= $kategori_pilihan === 'Semua Materi' || $kategori_pilihan === 'Semua' ? 'selected' : '' ?>>Semua Kategori</option>
+                            <option value="Network" <?= $kategori_pilihan === 'Network' ? 'selected' : '' ?>>Network</option>
+                            <option value="System Administration" <?= $kategori_pilihan === 'System Administration' ? 'selected' : '' ?>>System Administration</option>
+                            <option value="Cloud Computing" <?= $kategori_pilihan === 'Cloud Computing' ? 'selected' : '' ?>>Cloud Computing</option>
+                            <option value="DevOps" <?= $kategori_pilihan === 'DevOps' ? 'selected' : '' ?>>DevOps</option>
+                        </select>
+                    </form>
+                </div>
+                <div class="col-12 col-lg-6">
                     <div class="d-flex overflow-auto pb-1 pb-md-0 justify-content-md-end" style="gap: 8px; white-space: nowrap; -webkit-overflow-scrolling: touch;">
                         <a href="index.php?jenis=semua&kategori=<?= urlencode($kategori_pilihan) ?>&keyword=<?= urlencode($search) ?>" 
                            class="btn btn-sm px-3 <?= $filter_jenis == 'semua' ? 'btn-primary' : 'btn-outline-secondary bg-white' ?>">Semua Materi</a>
@@ -309,7 +322,7 @@ include __DIR__ . '/includes/head.php';
                                     
                                     <!-- Tombol Cek Point (HANYA UNTUK SISWA) -->
                                     <?php if ($is_siswa): ?>
-                                        <a class="btn fw-bold cekpoint-btn rounded-2 py-2 <?= in_array($modul['id'], $modul_tuntas_arr) ? 'btn-success text-white' : 'btn-success text-white' ?>" 
+                                        <a class="btn fw-bold cekpoint-btn rounded-2 py-2 btn-success text-white <?= in_array($modul['id'], $modul_tuntas_arr) ? '' : 'disabled' ?>" 
                                            id="cekpoint-<?= (int) $modul['id'] ?>" 
                                            style="pointer-events: <?= in_array($modul['id'], $modul_tuntas_arr) ? 'auto' : 'none' ?>; opacity: <?= in_array($modul['id'], $modul_tuntas_arr) ? '1' : '0.8' ?>;" 
                                            href="<?= in_array($modul['id'], $modul_tuntas_arr) ? 'checkpoint_quiz.php?modul_id=' . (int)$modul['id'] : '#' ?>">
@@ -347,7 +360,7 @@ document.addEventListener('click', function (e) {
     btn.dataset.started = '1';
 
     // Kirim notifikasi WA
-    fetch('notify_buka.php?id=' + encodeURIComponent(modulId))
+    fetch('notify_buka.php?id=' + encodeURIComponent(modulId), { keepalive: true })
         .catch(err => console.error('Gagal kirim notifikasi:', err));
 
     const cekpointBtn = document.getElementById('cekpoint-' + modulId);
