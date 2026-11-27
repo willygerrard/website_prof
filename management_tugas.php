@@ -16,6 +16,17 @@ $body_class = "bg-light";
 // Ambil daftar kelas aktif
 $kelas_options = $pdo->query("SELECT DISTINCT kelas FROM users WHERE kelas IS NOT NULL AND kelas <> '' AND status = 'aktif' ORDER BY kelas")->fetchAll(PDO::FETCH_COLUMN);
 
+// Daftar kelas untuk filter: gabungan kelas siswa aktif + kelas yang pernah jadi target tugas
+$kelas_di_tugas = $pdo->query("SELECT DISTINCT kelas FROM tugas_kelas ORDER BY kelas")->fetchAll(PDO::FETCH_COLUMN);
+$kelas_filter_options = array_values(array_unique(array_merge($kelas_options, $kelas_di_tugas)));
+sort($kelas_filter_options, SORT_NATURAL | SORT_FLAG_CASE);
+
+// Filter kelas aktif (validasi agar hanya kelas yang dikenal)
+$kelas_filter = trim($_GET['kelas'] ?? '');
+if ($kelas_filter !== '' && !in_array($kelas_filter, $kelas_filter_options, true)) {
+    $kelas_filter = '';
+}
+
 // Helper Fungsi Hapus Rekursif Folder HDD
 function deleteDirectory($dir) {
     if (!file_exists($dir)) return true;
@@ -152,16 +163,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 // ==========================================
 // READ: DAFTAR TUGAS
 // ==========================================
-$daftar_tugas = $pdo->query("
+$sql_tugas = "
     SELECT t.*, 
            GROUP_CONCAT(DISTINCT tk.kelas ORDER BY tk.kelas SEPARATOR ', ') AS kelas_target,
-           COUNT(DISTINCT pt.id) AS total_pengumpul
+           COUNT(DISTINCT pt.id) AS total_pengumpul,
+           COUNT(DISTINCT CASE WHEN pt.nilai IS NOT NULL THEN pt.id END) AS total_dinilai
     FROM tugas t
     LEFT JOIN tugas_kelas tk ON t.id = tk.tugas_id
     LEFT JOIN pengumpulan_tugas pt ON t.id = pt.tugas_id
-    GROUP BY t.id
-    ORDER BY t.created_at DESC
-")->fetchAll(PDO::FETCH_ASSOC);
+";
+$params_tugas = [];
+if ($kelas_filter !== '') {
+    $sql_tugas .= " WHERE EXISTS (SELECT 1 FROM tugas_kelas tkf WHERE tkf.tugas_id = t.id AND tkf.kelas = ?)";
+    $params_tugas[] = $kelas_filter;
+}
+$sql_tugas .= " GROUP BY t.id ORDER BY t.created_at DESC";
+
+$stmtTugas = $pdo->prepare($sql_tugas);
+$stmtTugas->execute($params_tugas);
+$daftar_tugas = $stmtTugas->fetchAll(PDO::FETCH_ASSOC);
 
 $topbar_page = 'Manage Tugas';
 
@@ -198,6 +218,33 @@ include __DIR__ . '/includes/head.php';
         <div class="alert alert-<?= $pesan_type ?> alert-dismissible fade show"><?= $pesan ?><button class="btn-close" data-bs-dismiss="alert"></button></div>
     <?php endif; ?>
 
+    <!-- FILTER KELAS -->
+    <div class="card shadow-sm border-0 rounded-3 mb-3">
+        <div class="card-body py-3">
+            <form method="GET" class="row g-2 align-items-end">
+                <div class="col-12 col-md-4 col-lg-3">
+                    <label class="form-label fw-bold small mb-1">Filter Kelas</label>
+                    <select name="kelas" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">Semua Kelas</option>
+                        <?php foreach ($kelas_filter_options as $k): ?>
+                            <option value="<?= htmlspecialchars($k, ENT_QUOTES, 'UTF-8') ?>" <?= $kelas_filter === $k ? 'selected' : '' ?>><?= htmlspecialchars($k, ENT_QUOTES, 'UTF-8') ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-auto d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold"><i class="bi bi-funnel"></i> Terapkan</button>
+                    <?php if ($kelas_filter !== ''): ?>
+                        <a href="management_tugas.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-x-circle"></i> Reset</a>
+                    <?php endif; ?>
+                </div>
+                <div class="col-auto ms-auto small text-muted">
+                    Menampilkan <strong><?= count($daftar_tugas) ?></strong> tugas
+                    <?= $kelas_filter !== '' ? 'untuk kelas <strong>' . htmlspecialchars($kelas_filter) . '</strong>' : '' ?>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div class="card shadow-sm border-0 rounded-3">
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -208,13 +255,30 @@ include __DIR__ . '/includes/head.php';
                             <th>Kelas Target</th>
                             <th>Deadline</th>
                             <th>Pengumpul</th>
+                            <th>Status Penilaian</th>
                             <th class="text-center">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (empty($daftar_tugas)): ?>
-                            <tr><td colspan="5" class="text-center text-muted py-4">Belum ada tugas yang di-deploy.</td></tr>
-                        <?php else: foreach ($daftar_tugas as $t): ?>
+                            <tr><td colspan="6" class="text-center text-muted py-4">Belum ada tugas<?= $kelas_filter !== '' ? ' untuk kelas ' . htmlspecialchars($kelas_filter) : '' ?> yang di-deploy.</td></tr>
+                        <?php else: foreach ($daftar_tugas as $t):
+                            $total_pengumpul = (int)$t['total_pengumpul'];
+                            $total_dinilai   = (int)$t['total_dinilai'];
+                            if ($total_pengumpul > 0 && $total_dinilai >= $total_pengumpul) {
+                                $status_badge = 'bg-success';
+                                $status_icon  = 'bi-check-circle-fill';
+                                $status_text  = 'Semua sudah dinilai';
+                            } elseif ($total_dinilai > 0) {
+                                $status_badge = 'bg-warning text-dark';
+                                $status_icon  = 'bi-hourglass-split';
+                                $status_text  = 'Sebagian sudah dinilai';
+                            } else {
+                                $status_badge = 'bg-danger';
+                                $status_icon  = 'bi-x-circle';
+                                $status_text  = 'Belum dinilai';
+                            }
+                        ?>
                             <tr>
                                 <td class="fw-bold">
                                     <?= htmlspecialchars($t['judul']) ?>
@@ -236,6 +300,10 @@ include __DIR__ . '/includes/head.php';
                                     <a href="rekap_nilai_tugas.php?id=<?= $t['id'] ?>" class="btn btn-sm btn-outline-success fw-bold">
                                         <i class="bi bi-people"></i> <?= $t['total_pengumpul'] ?> Siswa
                                     </a>
+                                </td>
+                                <td>
+                                    <span class="badge <?= $status_badge ?>"><i class="bi <?= $status_icon ?>"></i> <?= $status_text ?></span>
+                                    <div class="small text-muted mt-1"><?= $total_dinilai ?> / <?= $total_pengumpul ?> pengumpulan dinilai</div>
                                 </td>
                                 <td class="text-center">
                                      <a href="export_tugas.php?tugas_id=<?= $t['id'] ?>" 
