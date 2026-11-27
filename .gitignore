@@ -37,12 +37,14 @@ img/icon_*
 .env.staging
 *.swp
 *.bak
+.mcpignore
 
 
 # === Environment-specific (jangan di-track) ===
+# Catatan: Dockerfile sengaja TIDAK di-ignore karena sudah di-track
+# (file ter-track tidak terpengaruh .gitignore, hanya bikin status git membingungkan)
 docker-compose.yml
 docker-compose.staging.yml
-Dockerfile
 nginx-staging.conf.template
 script_staging.sh
 docker-data/
