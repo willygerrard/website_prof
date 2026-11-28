@@ -255,7 +255,7 @@ include __DIR__ . '/includes/head.php';
                             <th>Kelas Target</th>
                             <th>Deadline</th>
                             <th>Pengumpul</th>
-                            <th>Status Penilaian</th>
+                            <th class="text-center" style="width: 90px;">Status</th>
                             <th class="text-center">Aksi</th>
                         </tr>
                     </thead>
@@ -265,19 +265,6 @@ include __DIR__ . '/includes/head.php';
                         <?php else: foreach ($daftar_tugas as $t):
                             $total_pengumpul = (int)$t['total_pengumpul'];
                             $total_dinilai   = (int)$t['total_dinilai'];
-                            if ($total_pengumpul > 0 && $total_dinilai >= $total_pengumpul) {
-                                $status_badge = 'bg-success';
-                                $status_icon  = 'bi-check-circle-fill';
-                                $status_text  = 'Semua sudah dinilai';
-                            } elseif ($total_dinilai > 0) {
-                                $status_badge = 'bg-warning text-dark';
-                                $status_icon  = 'bi-hourglass-split';
-                                $status_text  = 'Sebagian sudah dinilai';
-                            } else {
-                                $status_badge = 'bg-danger';
-                                $status_icon  = 'bi-x-circle';
-                                $status_text  = 'Belum dinilai';
-                            }
                         ?>
                             <tr>
                                 <td class="fw-bold">
@@ -301,9 +288,14 @@ include __DIR__ . '/includes/head.php';
                                         <i class="bi bi-people"></i> <?= $t['total_pengumpul'] ?> Siswa
                                     </a>
                                 </td>
-                                <td>
-                                    <span class="badge <?= $status_badge ?>"><i class="bi <?= $status_icon ?>"></i> <?= $status_text ?></span>
-                                    <div class="small text-muted mt-1"><?= $total_dinilai ?> / <?= $total_pengumpul ?> pengumpulan dinilai</div>
+                                <td class="text-center">
+                                    <?php if ($total_pengumpul > 0 && $total_dinilai >= $total_pengumpul): ?>
+                                        <i class="bi bi-check-circle-fill text-success fs-5" title="Semua sudah dinilai (<?= $total_dinilai ?>/<?= $total_pengumpul ?> pengumpulan)"></i>
+                                    <?php elseif ($total_dinilai > 0): ?>
+                                        <span class="fw-bold text-warning" title="Sebagian sudah dinilai (<?= $total_dinilai ?>/<?= $total_pengumpul ?> pengumpulan)">- <?= $total_dinilai ?>/<?= $total_pengumpul ?></span>
+                                    <?php else: ?>
+                                        <i class="bi bi-x-circle-fill text-danger fs-5" title="Belum dinilai (0/<?= $total_pengumpul ?> pengumpulan)"></i>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="text-center">
                                      <a href="export_tugas.php?tugas_id=<?= $t['id'] ?>" 
