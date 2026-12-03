@@ -209,9 +209,14 @@ include __DIR__ . '/includes/head.php';
 
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h3 class="fw-bold m-0">📚 Management Tugas Siswa</h3>
-        <button class="btn btn-primary fw-bold" data-bs-toggle="modal" data-bs-target="#modalTambah">
-            <i class="bi bi-plus-circle"></i> Deploy Tugas Baru
-        </button>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="rekap_tugas_kelas.php<?= $kelas_filter !== '' ? '?kelas=' . urlencode($kelas_filter) : '' ?>" class="btn btn-outline-primary fw-bold">
+                <i class="bi bi-table"></i> Rekap Tugas per Kelas
+            </a>
+            <button class="btn btn-primary fw-bold" data-bs-toggle="modal" data-bs-target="#modalTambah">
+                <i class="bi bi-plus-circle"></i> Deploy Tugas Baru
+            </button>
+        </div>
     </div>
 
     <?php if ($pesan): ?>
