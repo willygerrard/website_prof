@@ -50,17 +50,19 @@ $bobot_kuis = (int)($_GET['bobot_kuis'] ?? 50);
 $bobot_kuis = max(0, min(100, $bobot_kuis));
 $bobot_tugas = 100 - $bobot_kuis;
 
-// Default: yang belum dikerjakan dihitung 0 (hidden input 0 + checkbox 1 di form).
-$kosong_nol = (($_GET['kosong_nol'] ?? '1') === '1');
+// Default: komponen yang belum dikerjakan TIDAK dihitung 0 (lebih aman untuk sesi kuis
+// yang di-deploy ulang/remedial). Admin bisa menyalakan opsi ini lewat form.
+$kosong_nol = (($_GET['kosong_nol'] ?? '0') === '1');
 
 // ============================================================
 // AMBIL DATA SATU KELAS
 // ============================================================
-$siswa      = [];   // siswa aktif di kelas
-$tugas      = [];   // tugas yang di-deploy ke kelas
-$peng       = [];   // $peng[user_id][tugas_id] = baris pengumpulan
-$sesi_list  = [];   // key => ['label', 'tanggal', 'legacy']
-$best       = [];   // $best[user_id][session_key] = skor terbaik
+$siswa         = [];   // siswa aktif di kelas
+$tugas         = [];   // tugas yang di-deploy ke kelas
+$peng          = [];   // $peng[user_id][tugas_id] = baris pengumpulan
+$komponen_kuis = [];   // key => ['label', 'sesi_ids', 'tanggal_awal', 'tanggal_akhir', 'legacy']
+$peta_sesi     = [];   // sesi_id => key komponen kuis
+$best          = [];   // $best[user_id][komponen_key] = skor terbaik lintas sesi
 
 if ($kelas !== '') {
     $st = $pdo->prepare("
@@ -99,11 +101,17 @@ if ($kelas !== '') {
     }
 
     if ($siswa) {
-        // Sesi kuis yang di-deploy ke kelas ini
+        /*
+         * Satu komponen kuis = kategori + level + set materi yang sama.
+         * Jika guru men-deploy ulang kuis yang sama ke sesi baru (mis. PTS remedial),
+         * sesi-sesi itu digabung menjadi SATU komponen dan dipakai skor terbaik siswa.
+         * Dengan begitu siswa yang sudah tuntas di sesi lama tidak dianggap mengerjakan
+         * sesi baru (tidak dihitung 0 dan tidak menambah pembagi rata-rata).
+         */
         $st = $pdo->prepare("
             SELECT ks.id, ks.kategori, ks.level, ks.dibuka_at,
                    ks.materi AS materi_sesi,
-                   (SELECT GROUP_CONCAT(materi SEPARATOR ', ')
+                   (SELECT GROUP_CONCAT(materi ORDER BY materi SEPARATOR '||')
                       FROM kuis_sesi_materi
                      WHERE sesi_id = ks.id) AS materi_list
             FROM kuis_sesi ks
@@ -114,18 +122,48 @@ if ($kelas !== '') {
         ");
         $st->execute([$kelas]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $label = trim((string)($r['materi_list'] ?? ''));
-            if ($label === '') $label = trim((string)($r['materi_sesi'] ?? ''));
-            if ($label === '') $label = trim((string)($r['kategori'] ?? ''));
-            if ($label === '') $label = 'Kuis #' . (int)$r['id'];
-            $sesi_list['S' . (int)$r['id']] = [
-                'label'   => $label,
-                'tanggal' => $r['dibuka_at'],
-                'legacy'  => false,
-            ];
+            $sid         = (int)$r['id'];
+            $kategori    = trim((string)($r['kategori'] ?? ''));
+            $level       = trim((string)($r['level'] ?? ''));
+            $materi_list = trim((string)($r['materi_list'] ?? ''));
+            $materi_sesi = trim((string)($r['materi_sesi'] ?? ''));
+            $materi_key  = $materi_list !== '' ? $materi_list : $materi_sesi;
+            $materi_txt  = $materi_key !== '' ? str_replace('||', ', ', $materi_key) : '';
+
+            $group_key = 'K:' . json_encode([$kategori, $level, $materi_key], JSON_UNESCAPED_UNICODE);
+
+            if (!isset($komponen_kuis[$group_key])) {
+                $label_parts = [];
+                if ($kategori !== '') {
+                    $label_parts[] = $kategori . ($level !== '' ? ' (' . ucfirst($level) . ')' : '');
+                }
+                if ($materi_txt !== '') $label_parts[] = $materi_txt;
+                $label = $label_parts ? implode(' — ', $label_parts) : 'Kuis #' . $sid;
+
+                $komponen_kuis[$group_key] = [
+                    'label'         => $label,
+                    'sesi_ids'      => [],
+                    'tanggal_awal'  => $r['dibuka_at'],
+                    'tanggal_akhir' => $r['dibuka_at'],
+                    'legacy'        => false,
+                ];
+            } else {
+                if (!empty($r['dibuka_at'])) {
+                    if (empty($komponen_kuis[$group_key]['tanggal_awal'])
+                        || strtotime($r['dibuka_at']) < strtotime($komponen_kuis[$group_key]['tanggal_awal'])) {
+                        $komponen_kuis[$group_key]['tanggal_awal'] = $r['dibuka_at'];
+                    }
+                    if (empty($komponen_kuis[$group_key]['tanggal_akhir'])
+                        || strtotime($r['dibuka_at']) > strtotime($komponen_kuis[$group_key]['tanggal_akhir'])) {
+                        $komponen_kuis[$group_key]['tanggal_akhir'] = $r['dibuka_at'];
+                    }
+                }
+            }
+            $komponen_kuis[$group_key]['sesi_ids'][] = $sid;
+            $peta_sesi[$sid] = $group_key;
         }
 
-        // Skor terbaik per siswa per sesi (hanya sesi kelas ini)
+        // Skor terbaik per siswa per sesi (hanya sesi kelas ini), lalu digabung ke komponen
         $st = $pdo->prepare("
             SELECT kh.user_id, kh.sesi_id, MAX(COALESCE(kh.skor, 0)) AS best
             FROM kuis_hasil kh
@@ -135,7 +173,14 @@ if ($kelas !== '') {
         ");
         $st->execute([$kelas, $kelas]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $best[(int)$r['user_id']]['S' . (int)$r['sesi_id']] = (float)$r['best'];
+            $sid = (int)$r['sesi_id'];
+            if (!isset($peta_sesi[$sid])) continue;
+            $uid   = (int)$r['user_id'];
+            $gkey  = $peta_sesi[$sid];
+            $nilai = (float)$r['best'];
+            if (!isset($best[$uid][$gkey]) || $nilai > $best[$uid][$gkey]) {
+                $best[$uid][$gkey] = $nilai;
+            }
         }
 
         // Hasil kuis lama tanpa sesi (sesi_id NULL) dikelompokkan per kategori+level
@@ -160,13 +205,19 @@ if ($kelas !== '') {
             $label = 'Riwayat lama';
             if ($kategori !== '') $label .= ' - ' . $kategori;
             if ($level !== '')    $label .= ' (' . ucfirst($level) . ')';
-            $sesi_list[$key] = ['label' => $label, 'tanggal' => null, 'legacy' => true];
+            $komponen_kuis[$key] = [
+                'label'         => $label,
+                'sesi_ids'      => [],
+                'tanggal_awal'  => null,
+                'tanggal_akhir' => null,
+                'legacy'        => true,
+            ];
         }
     }
 }
 
 $n_tugas = count($tugas);
-$n_sesi  = count($sesi_list);
+$n_kuis  = count($komponen_kuis);
 
 // ============================================================
 // HITUNG NILAI PER SISWA
@@ -193,20 +244,22 @@ foreach ($siswa as &$s) {
     $denT = $dinilai + ($kosong_nol ? $belum : 0);
     $tugas_rata = ($n_tugas > 0 && $denT > 0) ? round($sumT / $denT, 2) : null;
 
-    // --- Nilai kuis: rata-rata skor terbaik per sesi kelas ---
+    // --- Nilai kuis: rata-rata skor terbaik per KOMPONEN kuis ---
+    // Sesi hasil deploy ulang dengan kategori+level+materi sama sudah digabung,
+    // jadi siswa yang sudah tuntas tidak terkena 0 hanya karena tidak ikut sesi baru.
     $sumK = 0.0; $diisi = 0;
-    foreach (array_keys($sesi_list) as $key) {
+    foreach (array_keys($komponen_kuis) as $key) {
         if (isset($best[$uid][$key])) {
             $diisi++;
             $sumK += $best[$uid][$key];
         }
     }
-    $denK = $kosong_nol ? $n_sesi : $diisi;
-    $kuis_rata = ($n_sesi > 0 && $denK > 0) ? round($sumK / $denK, 2) : null;
+    $denK = $kosong_nol ? $n_kuis : $diisi;
+    $kuis_rata = ($n_kuis > 0 && $denK > 0) ? round($sumK / $denK, 2) : null;
 
     // --- Nilai akhir ---
     $final = null;
-    $punya_kuis  = ($n_sesi > 0);
+    $punya_kuis  = ($n_kuis > 0);
     $punya_tugas = ($n_tugas > 0);
     if ($punya_kuis && $punya_tugas) {
         if ($kuis_rata !== null && $tugas_rata !== null) {
@@ -268,7 +321,7 @@ if (($_GET['export'] ?? '') === 'csv' && $kelas !== '') {
         'Nilai Kuis (bobot ' . $bobot_kuis . '%)',
         'Nilai Tugas (bobot ' . $bobot_tugas . '%)',
         'Nilai Akhir', 'Status',
-        'Sesi Kuis Selesai', 'Total Sesi Kuis',
+        'Kuis Selesai', 'Total Kuis',
         'Tugas Dinilai', 'Total Tugas', 'Tugas Belum Dikumpulkan',
     ]);
 
@@ -284,7 +337,7 @@ if (($_GET['export'] ?? '') === 'csv' && $kelas !== '') {
             $s['tugas_rata'] ?? '',
             $s['final'] ?? '',
             $status,
-            $s['kuis_n'], $n_sesi,
+            $s['kuis_n'], $n_kuis,
             $s['tugas_n'], $n_tugas, $s['tugas_belum'],
         ]);
     }
@@ -339,7 +392,7 @@ include __DIR__ . '/includes/head.php';
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
                 <div>
                     <h4 class="fw-bold m-0 text-dark"><i class="bi bi-calculator text-primary"></i> Rekap Nilai Akhir</h4>
-                    <div class="text-muted small mt-1">Gabungan nilai kuis dan nilai tugas per kelas. Atur bobot di bawah, lalu ekspor ke CSV.</div>
+                    <div class="text-muted small mt-1">Gabungan nilai kuis dan nilai tugas per kelas. Sesi kuis yang di-deploy ulang dengan kategori/level/materi sama otomatis digabung dan dipakai nilai terbaik.</div>
                 </div>
                 <div class="d-flex gap-2 flex-wrap">
                     <a href="management_tugas.php" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Manage Tugas</a>
@@ -383,7 +436,7 @@ include __DIR__ . '/includes/head.php';
                         <input type="hidden" name="kosong_nol" value="0">
                         <input class="form-check-input" type="checkbox" name="kosong_nol" value="1" id="kosong_nol" <?= $kosong_nol ? 'checked' : '' ?>>
                         <label class="form-check-label small" for="kosong_nol">
-                            Sesi kuis / tugas yang belum dikerjakan dihitung 0
+                            Kuis / tugas yang belum dikerjakan dihitung 0
                         </label>
                     </div>
                     <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-sliders"></i> Terapkan</button>
@@ -398,26 +451,32 @@ include __DIR__ . '/includes/head.php';
 
             <?php if (!$siswa): ?>
                 <div class="alert alert-warning">Tidak ada siswa aktif di kelas <strong><?= $e($kelas) ?></strong>.</div>
-            <?php elseif ($n_sesi === 0 && $n_tugas === 0): ?>
+            <?php elseif ($n_kuis === 0 && $n_tugas === 0): ?>
                 <div class="alert alert-warning">Belum ada kuis maupun tugas yang di-deploy ke kelas <strong><?= $e($kelas) ?></strong>.</div>
             <?php else: ?>
 
             <!-- KOMPONEN PENILAIAN -->
             <div class="small text-muted mb-3">
                 <details>
-                    <summary class="fw-semibold text-dark" style="cursor:pointer;">Komponen penilaian yang dihitung (<?= (int)$n_sesi ?> sesi kuis, <?= (int)$n_tugas ?> tugas)</summary>
+                    <summary class="fw-semibold text-dark" style="cursor:pointer;">Komponen penilaian yang dihitung (<?= (int)$n_kuis ?> kuis, <?= (int)$n_tugas ?> tugas)</summary>
                     <div class="mt-2 row g-3">
                         <div class="col-md-6">
-                            <div class="fw-semibold text-dark mb-1">Sesi Kuis</div>
-                            <?php if ($n_sesi === 0): ?>
-                                <em>Belum ada sesi kuis untuk kelas ini.</em>
+                            <div class="fw-semibold text-dark mb-1">Komponen Kuis</div>
+                            <?php if ($n_kuis === 0): ?>
+                                <em>Belum ada kuis untuk kelas ini.</em>
                             <?php else: ?>
                                 <ol class="mb-0 ps-3">
-                                    <?php foreach ($sesi_list as $info): ?>
+                                    <?php foreach ($komponen_kuis as $info): ?>
+                                        <?php $jml_sesi = count($info['sesi_ids']); ?>
                                         <li>
                                             <?= $e($info['label']) ?>
-                                            <?php if (!empty($info['tanggal'])): ?>
-                                                <span class="text-muted">— <?= $e(date('d M Y', strtotime($info['tanggal']))) ?></span>
+                                            <?php if (!$info['legacy'] && $jml_sesi > 1): ?>
+                                                <span class="badge bg-info text-dark ms-1" title="Sesi dianggap satu komponen kuis; dipakai nilai terbaik"><?= (int)$jml_sesi ?> sesi digabung</span>
+                                            <?php endif; ?>
+                                            <?php if (!empty($info['tanggal_awal'])): ?>
+                                                <?php $tgl_awal = date('d M Y', strtotime($info['tanggal_awal'])); ?>
+                                                <?php $tgl_akhir = !empty($info['tanggal_akhir']) ? date('d M Y', strtotime($info['tanggal_akhir'])) : ''; ?>
+                                                <span class="text-muted">— <?= $e($tgl_awal) ?><?= ($tgl_akhir !== '' && $tgl_akhir !== $tgl_awal) ? ' s/d ' . $e($tgl_akhir) : '' ?></span>
                                             <?php endif; ?>
                                         </li>
                                     <?php endforeach; ?>
@@ -511,9 +570,9 @@ include __DIR__ . '/includes/head.php';
                                             <span class="fw-semibold <?= $s['kuis_rata'] < KKM ? 'text-danger' : 'text-success' ?>"><?= $e(fmt_nilai($s['kuis_rata'])) ?></span>
                                         <?php endif; ?>
                                         <div class="small text-muted">
-                                            <?= (int)$s['kuis_n'] ?>/<?= (int)$n_sesi ?> sesi
-                                            <?php if ($s['kuis_n'] < $n_sesi): ?>
-                                                <span class="badge bg-danger ms-1"><?= (int)($n_sesi - $s['kuis_n']) ?> belum</span>
+                                            <?= (int)$s['kuis_n'] ?>/<?= (int)$n_kuis ?> kuis
+                                            <?php if ($s['kuis_n'] < $n_kuis): ?>
+                                                <span class="badge bg-danger ms-1"><?= (int)($n_kuis - $s['kuis_n']) ?> belum</span>
                                             <?php endif; ?>
                                         </div>
                                     </td>
@@ -559,11 +618,14 @@ include __DIR__ . '/includes/head.php';
 
             <p class="text-muted small mt-3 mb-0">
                 <i class="bi bi-info-circle"></i>
-                <strong>Nilai Kuis</strong> = rata-rata skor terbaik tiap sesi kuis yang di-deploy ke kelas.
+                <strong>Nilai Kuis</strong> = rata-rata nilai terbaik tiap komponen kuis.
+                Sesi dengan kategori, level, dan materi yang sama dianggap satu komponen kuis; jika kuis di-deploy ulang
+                (mis. PTS/remedial), nilai terbaik lintas sesi yang dipakai dan siswa yang sudah tuntas tidak dihitung 0
+                hanya karena tidak mengerjakan sesi baru.
                 <strong>Nilai Tugas</strong> = rata-rata nilai tugas yang sudah dinilai.
                 <?= $kosong_nol
-                    ? 'Sesi kuis / tugas yang belum dikerjakan dihitung 0; tugas yang sudah dikumpulkan tetapi belum dinilai tidak dihitung.'
-                    : 'Sesi kuis / tugas yang belum dikerjakan tidak dihitung.' ?>
+                    ? 'Kuis / tugas yang belum dikerjakan dihitung 0; tugas yang sudah dikumpulkan tetapi belum dinilai tidak dihitung.'
+                    : 'Kuis / tugas yang belum dikerjakan tidak dihitung.' ?>
                 <strong>Nilai Akhir</strong> = (Nilai Kuis × <?= (int)$bobot_kuis ?>%) + (Nilai Tugas × <?= (int)$bobot_tugas ?>%).
                 Jika kelas hanya punya salah satu komponen (kuis saja atau tugas saja), nilai akhir diambil dari komponen yang ada.
                 Siswa tanpa komponen lengkap ditandai <span class="badge bg-secondary">Belum lengkap</span>.
