@@ -658,6 +658,9 @@ include __DIR__ . '/includes/head.php';
                     📦 Kelas <?= htmlspecialchars($k) ?>
                 </a>
             <?php endforeach; ?>
+            <?php if ($kelas_filter !== ''): ?>
+                <a href="rekap_tugas_kelas.php?kelas=<?= urlencode($kelas_filter) ?>" class="btn btn-sm btn-primary mb-1"><i class="bi bi-table"></i> Rekap tugas kelas ini</a>
+            <?php endif; ?>
         </div>
 
         <form method="GET" class="row g-2 mb-3 bg-white p-3 rounded-3 shadow-sm border align-items-center">
@@ -780,6 +783,7 @@ include __DIR__ . '/includes/head.php';
                         <td><small><?= htmlspecialchars($siswa['created_at']) ?></small></td>
                         <td>
                             <div class="d-flex gap-1 flex-wrap">
+                                <a href="rapor_siswa.php?id=<?= (int)$siswa['id'] ?>" class="btn btn-sm btn-outline-primary" title="Lihat rapor">📊</a>
                                 <?php if ($is_nonaktif): ?>
                                     <a href="?<?= action_qs(['action' => 'aktifkan', 'id' => $siswa['id']]) ?>"
                                        class="btn btn-sm btn-outline-success"

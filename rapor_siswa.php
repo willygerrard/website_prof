@@ -24,7 +24,7 @@ if (!$siswa_id) {
 }
 
 // Ambil data siswa
-$stmt = $pdo->prepare("SELECT username, kelas FROM users WHERE id = ?");
+$stmt = $pdo->prepare("SELECT username, nama_asli, kelas FROM users WHERE id = ?");
 $stmt->execute([$siswa_id]);
 $siswa = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -145,11 +145,10 @@ $page_title = 'Rapor Nilai - Pusat Pembelajaran SIJA';
 $body_class = 'bg-light';
 $extra_head = '<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet" />
     <link href="css/styles.css" rel="stylesheet" />';
+$topbar_page = $isAdmin ? 'Rapor Siswa' : 'Rapor Saya';
 
 include __DIR__ . '/includes/head.php';
 ?>
-
-$topbar_page = 'Rapor Saya';
 
 <!-- Bungkus dengan shell untuk sidebar -->
 <div class="sj-shell flex-grow-1">
@@ -165,14 +164,14 @@ $topbar_page = 'Rapor Saya';
 <!-- KONTEN -->
 <div class="container-fluid px-4 pt-4 pb-5">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <h4 class="fw-bold m-0 text-dark">🎓 Rapor Saya — <?= $e($siswa['username']) ?></h4>
+        <h4 class="fw-bold m-0 text-dark">🎓 <?= $isAdmin ? 'Rapor' : 'Rapor Saya' ?> — <?= $e($siswa['nama_asli'] ?: $siswa['username']) ?></h4>
         <div class="d-flex align-items-center gap-2">
             <div class="btn-group" role="group" aria-label="Filter rapor" id="filterRapor">
                 <button type="button" class="btn btn-sm btn-outline-primary active" data-filter="all">Semua</button>
                 <button type="button" class="btn btn-sm btn-outline-primary" data-filter="kuis">Kuis</button>
                 <button type="button" class="btn btn-sm btn-outline-primary" data-filter="tugas">Tugas</button>
             </div>
-            <a href="<?= $isAdmin ? 'rekap_nilai.php' : 'index.php' ?>"
+            <a href="<?= $isAdmin ? 'rekap_nilai.php' : 'index.php' ?>"<?= $isAdmin ? ' onclick="if (history.length > 1) { history.back(); return false; }"' : '' ?>
                class="btn btn-outline-secondary rounded-circle d-flex align-items-center justify-content-center"
                style="width: 40px; height: 40px;" title="<?= $isAdmin ? 'Kembali ke Rekap' : 'Kembali ke Beranda' ?>">
                 <i class="bi bi-arrow-counterclockwise"></i>
