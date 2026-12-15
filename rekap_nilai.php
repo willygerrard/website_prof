@@ -108,6 +108,13 @@ include __DIR__ . '/includes/head.php';
         <div class="d-flex justify-content-between align-items-center mb-4">
             <h4 class="fw-bold m-0 text-dark">📊 Rekap Nilai Kuis</h4>
             <div class="d-flex align-items-center gap-2">
+                <a href="rekap_nilai_akhir.php<?= $kelas_filter ? '?kelas=' . urlencode($kelas_filter) : '' ?>"
+                   class="btn btn-outline-primary rounded-circle d-flex align-items-center justify-content-center shadow-sm"
+                   style="width: 40px; height: 40px;"
+                   title="Rekap Nilai Akhir (Kuis + Tugas)">
+                    <i class="bi bi-calculator"></i>
+                </a>
+
                 <a href="export_nilai.php?<?= http_build_query($_GET) ?>" 
                    class="btn btn-success rounded-circle d-flex align-items-center justify-content-center shadow-sm" 
                    style="width: 40px; height: 40px;" 
