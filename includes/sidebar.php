@@ -94,6 +94,7 @@ if ($sj_is_admin) {
     $sj_menu[] = ['title' => 'Siswa', 'items' => [
         ['label' => 'Manage User',       'href' => 'pintu-belakang-sija',  'icon' => 'people',           'match' => ['pintu-belakang-sija']],
         ['label' => 'Manage Tugas',      'href' => 'management_tugas.php', 'icon' => 'clipboard-check',  'match' => ['management_tugas', 'rekap_tugas_kelas']],
+        ['label' => 'Rekap Nilai Akhir', 'href' => 'rekap_nilai_akhir.php', 'icon' => 'calculator',       'match' => ['rekap_nilai_akhir']],
         ['label' => 'Manage Absensi',    'href' => 'absensi_sesi.php',     'icon' => 'calendar-check',   'match' => ['absensi_sesi', 'laporan_silang'], 'needs' => 'absensi_sesi.php'],
         ['label' => 'Pengumpulan Tugas', 'href' => $link_tugas,            'icon' => 'box-arrow-up-right', 'external' => true],
     ]];

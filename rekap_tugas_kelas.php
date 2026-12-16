@@ -213,6 +213,7 @@ include __DIR__ . '/includes/head.php';
                 </div>
                 <div class="d-flex gap-2">
                     <a href="management_tugas.php" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Manage Tugas</a>
+                    <a href="rekap_nilai_akhir.php<?= $kelas !== '' ? '?kelas=' . urlencode($kelas) : '' ?>" class="btn btn-outline-primary btn-sm"><i class="bi bi-calculator"></i> Nilai Akhir</a>
                     <?php if ($kelas !== '' && $siswa && $tugas): ?>
                     <a href="?<?= $e($qs(['export' => 'csv'])) ?>" class="btn btn-success btn-sm"><i class="bi bi-file-earmark-excel"></i> Ekspor CSV</a>
                     <?php endif; ?>
