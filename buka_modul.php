@@ -18,8 +18,13 @@ if (!$user_id || !$modul_id) {
     exit();
 }
 
-// Ambil data modul
-$stmt = $pdo->prepare("SELECT * FROM modules WHERE id = ?");
+// Ambil data modul — non-admin hanya boleh melihat modul approved
+$is_admin = ($_SESSION['role'] ?? '') === 'admin';
+if ($is_admin) {
+    $stmt = $pdo->prepare("SELECT * FROM modules WHERE id = ?");
+} else {
+    $stmt = $pdo->prepare("SELECT * FROM modules WHERE id = ? AND status = 'approved'");
+}
 $stmt->execute([$modul_id]);
 $modul = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -62,6 +67,12 @@ if ($cek_sesi === 'aktif') {
 }
 
 $fileUrl = trim($modul['file_path']);
+
+// Modul HTML lokal (hasil AI) dibuka lewat view_modul agar memakai tema.
+$isLocalHtml = $fileUrl !== ''
+    && !preg_match('#^https?://#i', $fileUrl)
+    && preg_match('/\.html?$/i', $fileUrl);
+$bukaHref = $isLocalHtml ? 'view_modul.php?id=' . (int)$modul_id : $fileUrl;
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -102,7 +113,7 @@ $fileUrl = trim($modul['file_path']);
     </div>
 
     <div class="d-grid gap-2">
-        <a id="bukaModulBtn" class="btn btn-primary btn-lg fw-bold" href="<?= htmlspecialchars($fileUrl) ?>" target="_blank" rel="noopener noreferrer">
+        <a id="bukaModulBtn" class="btn btn-primary btn-lg fw-bold" href="<?= htmlspecialchars($bukaHref) ?>" target="_blank" rel="noopener noreferrer">
             📂 Buka Modul di Tab Baru
         </a>
 

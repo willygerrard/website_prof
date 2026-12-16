@@ -24,7 +24,7 @@ $search           = trim($_GET['keyword'] ?? '');
 $filter_jenis     = $_GET['jenis'] ?? 'semua';
 $kategori_pilihan = $_GET['kategori'] ?? 'Semua Materi';
 
-$query_str = "SELECT * FROM modules WHERE 1=1";
+$query_str = "SELECT * FROM modules WHERE status = 'approved'";
 $params    = [];
 
 if (!empty($search)) {
@@ -75,8 +75,9 @@ if ($is_siswa) {
                 FROM modules m
                 LEFT JOIN modul_tuntas mt
                        ON mt.modul_id = m.id AND mt.user_id = :uid
-                WHERE (m.kelas_target = 'semua' OR FIND_IN_SET(:tingkat, m.kelas_target))
-                    GROUP BY m.category";
+                WHERE m.status = 'approved'
+                  AND (m.kelas_target = 'semua' OR FIND_IN_SET(:tingkat, m.kelas_target))
+                GROUP BY m.category";
         $st_progress = $pdo->prepare($sql_progress);
         $st_progress->execute(['uid' => $user_id_progress, 'tingkat' => $tingkat_progress]);
         foreach ($st_progress->fetchAll(PDO::FETCH_ASSOC) as $row) {
@@ -270,7 +271,13 @@ include __DIR__ . '/includes/head.php';
                 <?php else: ?>
                     <?php foreach ($all_modules as $modul): ?>
                     <?php
-                                           ?>
+                        // Modul HTML lokal (hasil AI) dibuka lewat view_modul agar tema termuat
+                        $fp = trim($modul['file_path'] ?? '');
+                        $pakai_tema = $fp !== ''
+                            && !preg_match('#^https?://#i', $fp)
+                            && preg_match('/\.html?$/i', $fp);
+                        $href_modul = $pakai_tema ? 'view_modul.php?id=' . (int)$modul['id'] : $fp;
+                    ?>
                     <div class="col">
                         <div class="card h-100 shadow-sm border border-light-subtle rounded-4 position-relative bg-white">
                             
@@ -314,8 +321,8 @@ include __DIR__ . '/includes/head.php';
                                 <div class="d-grid gap-2">
                                     <!-- Tombol Buka Modul (Semua Role) -->
                                     <a class="btn btn-outline-dark fw-bold buka-modul-btn rounded-2 py-2" 
-                                       href="<?= htmlspecialchars($modul['file_path']) ?>" 
-                                       target="_blank" rel="noopener noreferrer" 
+                                       href="<?= htmlspecialchars($href_modul) ?>"
+                                       target="_blank" rel="noopener noreferrer"
                                        data-id="<?= (int) $modul['id'] ?>">
                                         📂 Buka Modul
                                     </a>
